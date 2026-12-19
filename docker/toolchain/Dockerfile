@@ -86,10 +86,14 @@ COPY --from=bootstrap /src/rattle/build/rattle /rattle
 
 FROM base AS toolchain
 ARG RATTLE_REVISION=unknown
+# What docker/toolchain/inputs-hash prints for RATTLE_REVISION.
+ARG RATTLE_INPUTS=unknown
 COPY --from=bootstrap /src/rattle/build/rattle /opt/rattle/bin/rattle
-COPY docker/toolchain/rattle-install /opt/rattle/bin/rattle-install
+COPY docker/toolchain/rattle-install docker/toolchain/inputs-hash /opt/rattle/bin/
 RUN echo "$RATTLE_REVISION" > /opt/rattle/REVISION \
+    && echo "$RATTLE_INPUTS" > /opt/rattle/INPUTS \
     && (cd /opt/rattle/bin && sha256sum rattle) > /opt/rattle/SHA256SUMS
 LABEL org.opencontainers.image.title="rattle-toolchain" \
       org.opencontainers.image.description="The bootstrapped Rattle compiler, with Bazel and the Rust nightly it uses" \
-      org.opencontainers.image.revision="${RATTLE_REVISION}"
+      org.opencontainers.image.revision="${RATTLE_REVISION}" \
+      dev.rattle.inputs="${RATTLE_INPUTS}"

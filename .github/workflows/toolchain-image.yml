@@ -1,16 +1,21 @@
-# Builds the toolchain image in docker/toolchain and pushes it to ghcr.io/OWNER/rattle-toolchain,
-# tagged sha-COMMIT, and latest on main. There it also publishes the compiler alone
-# as the assets of the release "toolchain", for machines that can't use the image.
+# Builds the toolchain image in docker/toolchain and pushes it to ghcr.io/OWNER/rattle-toolchain, tagged
+# inputs-HASH (what docker/toolchain/inputs-hash prints), sha-COMMIT, and latest on main. There it also
+# publishes the compiler alone as the assets of the release "toolchain", for machines that can't use the
+# image.
 #
-# A full bootstrap takes about four hours on a standard runner, under its six-hour limit. So most
-# runs start from the latest image's compiler instead, as `./bootstrap.sh build/rattle` does. A
-# monthly run, or one started by hand with "full", bootstraps from AnTT again.
+# If an image with the commit's inputs exists, the run only tags it, in seconds. Otherwise it bootstraps,
+# from the latest image's compiler when there is one, as `./bootstrap.sh build/rattle` does. That took
+# 40 minutes on 4 cores; a full bootstrap from AnTT took four hours, under a runner's six-hour limit.
+#
+# A monthly run, or one started by hand with "full", always bootstraps from AnTT. When an image with the
+# same inputs exists, its compiler has to equal the new one byte for byte, or the run fails.
 
 name: Toolchain image
 
 on:
   push:
     branches: [main]
+    # As docker/toolchain/inputs-hash counts. The last pattern that matches a file wins.
     paths:
       - antt/**
       - x86-model/**
@@ -18,13 +23,13 @@ on:
       - "!rattle/docs/**"
       - "!rattle/examples/**"
       - "!rattle/tests/**"
-      - "!**/*.md"
       - docker/toolchain/**
       - .github/workflows/toolchain-image.yml
+      - "!**/*.md"
   workflow_dispatch:
     inputs:
       full:
-        description: Bootstrap from AnTT, not from the latest image's compiler
+        description: Bootstrap from AnTT, and check the compiler against an image with the same inputs
         type: boolean
         default: false
   schedule:
@@ -43,12 +48,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
-      # The bootstrap's build folder alone takes 7.4 GB, and BuildKit keeps it until the job ends.
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
-
       - uses: actions/checkout@v4
 
       - uses: docker/setup-buildx-action@v3
@@ -59,53 +58,113 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Choose the seed
-        id: seed
+      - name: Plan
+        id: plan
         env:
           FULL: ${{ github.event_name == 'schedule' || inputs.full }}
         run: |
           image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/rattle-toolchain
+          inputs=$(docker/toolchain/inputs-hash)
           echo "IMAGE=$image" >> "$GITHUB_ENV"
-          if [ "$FULL" != true ] && docker buildx imagetools inspect "$image:latest" > /dev/null 2>&1; then
+          echo "INPUTS=$inputs" >> "$GITHUB_ENV"
+          exists() { docker buildx imagetools inspect "$1" > /dev/null 2>&1; }
+
+          built=false
+          exists "$image:inputs-$inputs" && built=true
+          if [ "$FULL" = true ]; then
+            echo "Bootstrapping from AnTT"
+            echo "seed=base" >> "$GITHUB_OUTPUT"
+            if [ "$built" = true ]; then
+              docker pull -q "$image:inputs-$inputs"
+              expected=$(docker run --rm "$image:inputs-$inputs" cat /opt/rattle/SHA256SUMS)
+              echo "The new compiler has to equal the one in $image:inputs-$inputs: $expected"
+              echo "expected=${expected%% *}" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ "$built" = true ]; then
+            echo "$image:inputs-$inputs has these inputs already"
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          elif exists "$image:latest"; then
             echo "Bootstrapping from the compiler in $image:latest"
-            echo "image=$image:latest" >> "$GITHUB_OUTPUT"
+            echo "seed=$image:latest" >> "$GITHUB_OUTPUT"
           else
             echo "Bootstrapping from AnTT"
-            echo "image=base" >> "$GITHUB_OUTPUT"
+            echo "seed=base" >> "$GITHUB_OUTPUT"
           fi
 
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.IMAGE }}
-          tags: |
-            type=sha,format=long
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+      - name: Tag the image that has these inputs
+        if: steps.plan.outputs.reuse == 'true'
+        run: |
+          tags=(--tag "$IMAGE:sha-$GITHUB_SHA")
+          [ "$GITHUB_REF" != refs/heads/main ] || tags+=(--tag "$IMAGE:latest")
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:inputs-$INPUTS"
 
-      - name: Build and push the image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: docker/toolchain/Dockerfile
-          target: toolchain
-          build-args: |
-            SEED_IMAGE=${{ steps.seed.outputs.image }}
-            RATTLE_REVISION=${{ github.sha }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          push: true
+      - name: Copy the compiler out of that image
+        if: steps.plan.outputs.reuse == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          docker pull -q "$IMAGE:inputs-$INPUTS"
+          container=$(docker create "$IMAGE:inputs-$INPUTS")
+          mkdir out
+          docker cp "$container:/opt/rattle/bin/rattle" out/rattle
+          docker rm "$container"
 
-      # BuildKit has the bootstrap from the step before, so this only copies the compiler out.
-      - name: Extract the compiler
+      # The bootstrap's build folder alone takes 7.4 GB, and BuildKit keeps it until the job ends.
+      - name: Free disk space
+        if: steps.plan.outputs.reuse != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Bootstrap
+        if: steps.plan.outputs.reuse != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/toolchain/Dockerfile
           target: binary
           build-args: |
-            SEED_IMAGE=${{ steps.seed.outputs.image }}
+            SEED_IMAGE=${{ steps.plan.outputs.seed }}
             RATTLE_REVISION=${{ github.sha }}
+            RATTLE_INPUTS=${{ env.INPUTS }}
           outputs: type=local,dest=out
+
+      - name: Check the compiler
+        if: steps.plan.outputs.expected != ''
+        env:
+          EXPECTED: ${{ steps.plan.outputs.expected }}
+        run: |
+          actual=$(sha256sum out/rattle | cut -d ' ' -f 1)
+          echo "New: $actual"
+          echo "Old: $EXPECTED"
+          [ "$actual" = "$EXPECTED" ] || {
+            echo "::error::The bootstrap from AnTT gave another compiler than $IMAGE:inputs-$INPUTS has"
+            exit 1
+          }
+
+      - id: meta
+        if: steps.plan.outputs.reuse != 'true'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=inputs-${{ env.INPUTS }}
+            type=sha,format=long
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+
+      # BuildKit has the bootstrap from before, so this only assembles the image.
+      - name: Push the image
+        if: steps.plan.outputs.reuse != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/toolchain/Dockerfile
+          target: toolchain
+          build-args: |
+            SEED_IMAGE=${{ steps.plan.outputs.seed }}
+            RATTLE_REVISION=${{ github.sha }}
+            RATTLE_INPUTS=${{ env.INPUTS }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          push: true
 
       - name: Publish the compiler
         if: github.ref == 'refs/heads/main'
@@ -115,9 +174,10 @@ jobs:
           cd out
           sha256sum rattle | tee rattle.sha256
           echo "$GITHUB_SHA" > REVISION
-          notes="The compiler bootstrapped from $GITHUB_SHA. It is also in $IMAGE:sha-$GITHUB_SHA."
+          echo "$INPUTS" > INPUTS
+          notes="The compiler for $GITHUB_SHA, whose inputs hash to $INPUTS. It is also in $IMAGE:inputs-$INPUTS."
           gh release view toolchain --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
             gh release create toolchain --repo "$GITHUB_REPOSITORY" --prerelease \
               --title "Bootstrapped toolchain" --notes "$notes"
-          gh release upload toolchain rattle rattle.sha256 REVISION --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload toolchain rattle rattle.sha256 REVISION INPUTS --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit toolchain --repo "$GITHUB_REPOSITORY" --notes "$notes"

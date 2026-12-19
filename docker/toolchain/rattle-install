@@ -12,8 +12,12 @@ dir=${1:-.}
 
 install -D -m 755 /opt/rattle/bin/rattle "$dir/build/rattle"
 echo "Installed $dir/build/rattle, built from revision $(cat /opt/rattle/REVISION)."
-if git -C "$dir" rev-parse HEAD &> /dev/null; then
-  head=$(git -C "$dir" rev-parse HEAD)
-  [ "$head" = "$(cat /opt/rattle/REVISION)" ] ||
-    echo "note: the checkout is at $head. The compiler still works, but rebuild it if its sources changed."
+
+# The image may have been built from another commit with the same inputs.
+if inputs=$(inputs-hash "$dir" 2> /dev/null); then
+  if [ "$inputs" = "$(cat /opt/rattle/INPUTS)" ]; then
+    echo "The checkout's HEAD has the same compiler sources."
+  else
+    echo "note: the checkout's HEAD has other compiler sources. The compiler still works, but rebuild it to test them."
+  fi
 fi
