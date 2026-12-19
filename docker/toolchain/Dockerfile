@@ -26,7 +26,8 @@ FROM ubuntu:24.04 AS base
 ARG BAZELISK_VERSION=1.28.0
 ARG BAZELISK_SHA256=1d03e564dab205d7da72fbbf506679931ab2b33bc2bc92d1dc886dfedb6ef8a7
 # Where Bazelisk downloads Bazel from, if not releases.bazel.build. GitHub has the same files:
-# https://github.com/bazelbuild/bazel/releases/download
+# https://github.com/bazelbuild/bazel/releases/download. Bazelisk keys its cache by this URL, so
+# containers have to set the same BAZELISK_BASE_URL to use the Bazel in the image.
 ARG BAZELISK_BASE_URL=
 
 # gcc and binutils: rules_cc finds the host's C compiler, and the Rust toolchain links with GNU ld.

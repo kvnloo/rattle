@@ -14,10 +14,12 @@
 Bazel looks for the compiler at `rattle/build/rattle` in the checkout, and `rattle-install` puts it there:
 
 ```sh
-docker run --rm -it -v "$PWD:/work" -w /work ghcr.io/OWNER/rattle-toolchain:latest
+docker run --rm -it --privileged -v "$PWD:/work" -w /work ghcr.io/OWNER/rattle-toolchain:latest
 rattle-install                     # in the repository root or the rattle folder
 cd rattle && bazel test --define checked=off //...
 ```
+
+The tests run unverified programs, and `.bazelrc` keeps them off the network. Without `--privileged`, Bazel can't create its `linux-sandbox` in the container and falls back to `processwrapper-sandbox`, which builds and runs everything but doesn't isolate tests or block their network.
 
 The compiler builds any checkout, but it is the compiler of `REVISION`. It stamps its files with a hash of its own sources and refuses files that another compiler wrote. To work on the compiler itself, rebuild it with `./bootstrap.sh build/rattle`, or use the image of your commit.
 
@@ -27,7 +29,9 @@ In GitHub Actions, run the job in the image:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    container: ghcr.io/OWNER/rattle-toolchain:latest
+    container:
+      image: ghcr.io/OWNER/rattle-toolchain:latest
+      options: --privileged
     steps:
       - uses: actions/checkout@v4
       - run: rattle-install && cd rattle && bazel test --define checked=off //...
@@ -41,7 +45,7 @@ From the repository root:
 docker build -f docker/toolchain/Dockerfile -t rattle-toolchain .
 ```
 
-That bootstraps from AnTT, which takes about four hours on 4 cores and 16 GiB. To start from an earlier image's compiler instead, as `./bootstrap.sh build/rattle` does, add `--build-arg SEED_IMAGE=ghcr.io/OWNER/rattle-toolchain:latest`. Either way, the bootstrap checks that its last two stages are equal byte for byte.
+That bootstraps from AnTT, which takes about four hours on 4 cores and 16 GiB. To start from an earlier image's compiler instead, as `./bootstrap.sh build/rattle` does, add `--build-arg SEED_IMAGE=ghcr.io/OWNER/rattle-toolchain:latest`, which took 40 minutes on the same machine. Either way, the bootstrap checks that its last two stages are equal byte for byte.
 
 The workflow seeds from `latest` when there is one, which keeps it well under a standard runner's six-hour limit. Once a month, and when started by hand with **full**, it bootstraps from AnTT, so the compiler doesn't only descend from earlier images.
 
