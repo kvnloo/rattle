@@ -13,6 +13,9 @@
 # needs of them, and leaves that in the new folder, which can then be given in their place. Then the exit status is 10,
 # since 0 would say that the program was checked.
 #
+# It works in a folder for temporary files and removes it at the end. To keep the logs and listings, set WORK to a folder.
+# With MIR set and no WORK, the folder stays too, since it has cut.mir, and the last message names it.
+#
 # With MIR and LISTING set, to the whole paths of a file of the program's MIR and of compiler/cli/listing's
 # executable, it also checks that the proof is of that MIR. With OUTPUT set to -, it only checks.
 
@@ -22,7 +25,9 @@ shopt -s inherit_errexit
 # A message can hold text of a cache, and codes in it could make a terminal show another answer. So show only plain text.
 exec 2> >(LC_ALL=C exec sed -u 's/[^ -~]/?/g' >&2)
 shown=$!
-trap 'status=$?; exec 2>&-; wait "$shown" || :; exit "$status"' EXIT
+# The folders for temporary files that this makes, and removes at the end.
+made=()
+trap 'status=$?; [ ${#made[@]} = 0 ] || rm -rf "${made[@]}" || :; exec 2>&-; wait "$shown" || :; exit "$status"' EXIT
 
 here=$(dirname "$(realpath "$0")") root=$(realpath "$here/../..")
 program=$1 pack='' caches=()
@@ -32,6 +37,7 @@ output=$(realpath -- "${2#--pack=}")
 for cache in "${@:3}"; do caches+=("$(realpath "$cache")"); done
 verdict=${caches[-1]}
 [ "$2" = - ] || [ "$pack" ] || rm -f "$output"
+[ -z "$pack" ] || [ ! -e "$output" ] || { echo "error: $output exists. --pack makes a new folder" >&2; exit 1; }
 [ -z "$(find "${caches[@]}" ! -type f ! -type d -print -quit)" ] || { echo "error: a cache has a link or a special file" >&2; exit 1; }
 [ -z "${MIR:-}" ] || : "${LISTING:?}" "${RUN_UNDER?names what runs LISTING, and may be empty only for a faithful build}"
 export LC_ALL=C ANTT=${ANTT:-$root/build/cargo/release/antt} JOBS=${JOBS:-8}
@@ -42,7 +48,12 @@ if [ -z "${ANTT_CORE:-}" ]; then
   ANTT_CORE=$root/build/cargo/release/antt-core
 fi
 "$root/bootstrap/mounts/generate.sh"
-mkdir -p "${WORK:=$(mktemp -d)}" && cd "$WORK"
+kept=''
+if [ -z "${WORK:-}" ]; then
+  WORK=$(mktemp -d)
+  if [ "${MIR:-}" ]; then kept=$WORK; else made+=("$WORK"); fi
+fi
+mkdir -p "$WORK" && cd "$WORK"
 rm -rf src claim quoted ./*.cache
 mkdir src claim quoted
 
@@ -55,7 +66,7 @@ core() {
 # check CACHE FILE: starts from an empty cache, which then has all that the file imports.
 check() {
   mkdir "$1"
-  ANTT_CACHE_DIR=$PWD/$1 "$ANTT" check -j "$JOBS" "${limits[@]}" "$2" > "$1.log" 2>&1 || { cat "$1.log" >&2; echo "error: antt didn't accept $2" >&2; exit 1; }
+  ANTT_CACHE_DIR=$PWD/$1 "$ANTT" check -j "$JOBS" "${limits[@]}" "$2" > "$1.log" 2>&1 || { cat "$1.log" >&2; echo "error: antt didn't accept $2. If nothing above says why, look for a full disk or quota at $PWD" >&2; exit 1; }
 }
 
 # mention NAME LEVEL TYPE TERM: a listing has the definitions that a statement mentions, so this writes one.
@@ -104,25 +115,31 @@ mention code 0 "\"std.List.Defs.List\" {0} $code" "$(printf "\"Build.Terms.cons\
   echo "\"Build.Terms.nil\" $code $(printf ')%.0s' $crates)")" > quoted.core.antt
 core --show Listing.code terms.cache quoted quoted.core.antt | awk -v crates="$crates" -f "$here/quote.awk"
 
+# A step that fails here, on a full disk for one, must not pass for a proof with another number.
+unread() { echo "error: could not read the numbers in the proof's theorem" >&2; exit 1; }
+type_depth=$(number max_type_depth) || unread
+main=$(number '\)\)') || unread
+
 # The modules can also come from a file of MIR. Then the proof is of the file that this leaves in cut.mir.
 if [ "${MIR:-}" ]; then
   rm src/Mir*
   sed -i '/Mir/d' src/Lib.antt
   # It runs in a folder of its own, since this one has the statement.
   own=$(mktemp -d)
+  made+=("$own")
   cp crates "$own"
   env -C "$own" $RUN_UNDER "$LISTING" file crates < "$MIR" > cut.mir
   env -C "$own" $RUN_UNDER "$LISTING" terms crates < cut.mir > cut.listing
   digits() { sed -E 's/^ *(0x)?0*//'; }
-  [ "$(number max_type_depth | digits)" = "$(od -An -tx4 -N4 --endian=little cut.mir | digits)" ] &&
-    [ "$(number '\)\)' | digits)" = "$(od -An -tx8 -j4 -N8 --endian=little cut.mir | digits)" ] ||
+  [ "$(digits <<< "$type_depth")" = "$(od -An -tx4 -N4 --endian=little cut.mir | digits)" ] &&
+    [ "$(digits <<< "$main")" = "$(od -An -tx8 -j4 -N8 --endian=little cut.mir | digits)" ] ||
     { echo "error: the file's limits or main aren't the proof's" >&2; exit 1; }
   awk -v crates="$(grep -oE '^"Quoted-[0-9]+.code' cut.listing | tr -d '"' | paste -sd' ')" \
     -v terms=RattleGenerated.Terms -f "$here/quote.awk" cut.listing
 fi
 # The caches choose this limit, and the claim holds only at it.
 depth=${MAX_TYPE_DEPTH:-$(sed -En 's/^pub const DEFAULT_TYPE_DEPTH: u32 = ([0-9]+);/\1/p' "$root/compiler/limits/src/lib.rt")}
-[ "$(number max_type_depth | sed -E 's/^0x0*//')" = "$(printf %x "$depth")" ] ||
+[ "$(sed -E 's/^0x0*//' <<< "$type_depth")" = "$(printf %x "$depth")" ] ||
   { echo "error: the proof isn't for a type depth of $depth; MAX_TYPE_DEPTH chooses another" >&2; exit 1; }
 cat > src/Whole.antt << END
 from Build.Indices use value as indices
@@ -132,10 +149,10 @@ from RattleMini.Index use source_of
 from RattleMini.Source use Source
 
 abbrev pub limits : CompilationConfig
-limits = record { max_type_depth = $(number max_type_depth) }
+limits = record { max_type_depth = $type_depth }
 
 abbrev pub main : ℕ
-main = $(number '\)\)')
+main = $main
 
 abbrev pub value : Source
 value = source_of limits indices main
@@ -203,4 +220,5 @@ sum=$(program_sum)
 ANTT_CACHE_DIR=$PWD/build.cache "$root/bootstrap/assemble.sh" made
 [ "$sum" = "$(program_sum)" ] || { echo "error: the program has changed" >&2; exit 1; }
 mv made "$output"
+[ -z "$kept" ] || echo "cut.mir is in $kept" >&2
 echo "$output meets $here/claims/$program.antt"
