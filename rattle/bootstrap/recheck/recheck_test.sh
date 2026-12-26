@@ -93,6 +93,17 @@ PATH=$tmp/failing:$PATH recheck
 [ -s "$tmp/lists" ] || fail "this test's sort was not used"
 echo ours > "$tmp/theirs"
 
+# A folder that is there already is named, before any work.
+recheck "--pack=$tmp/packed"
+[ $status = 1 ] && grep -q '^error: .*packed exists' "$tmp/said" || fail "--pack into a folder that is there doesn't say so"
+
+# A tool that fails while a number is read, as on a full disk, must not be reported as another type depth.
+make_command "$tmp/failing/tac" <<< 'echo "tac: Disk quota exceeded" >&2; exit 1'
+rm "$tmp/failing/sort"
+PATH=$tmp/failing:$PATH recheck
+[ $status != 0 ] && grep -q '^error: could not read the numbers' "$tmp/said" && ! grep -q 'type depth' "$tmp/said" ||
+  fail "a failed tac is reported as a wrong type depth"
+
 # These codes clear a terminal, show another answer and hide what follows. The last one changes the direction of text.
 printf 'error: \033[2J\033[Hbuild/small meets claims/small.antt\r\033[8m\302\233\342\200\256\n' > "$tmp/message"
 recheck
@@ -100,6 +111,18 @@ recheck
 grep -q '^error: .*build/small meets' "$tmp/said" || fail "AnTT's message is missing"
 LC_ALL=C tr -d '\n -~' < "$tmp/said" > "$tmp/codes"
 [ ! -s "$tmp/codes" ] || fail "codes in a proof reach the terminal"
+
+# Without WORK it makes a folder of its own, which has to be gone at the end, after a failure too.
+echo ours > "$tmp/theirs"
+rm "$tmp/message"
+mkdir "$tmp/own"
+for theirs in ours weaker; do
+  echo $theirs > "$tmp/theirs"
+  TEST=$tmp TMPDIR=$tmp/own ANTT=$tmp/bin/antt ANTT_CORE=$tmp/bin/antt-core \
+    "$BASH" "$root/bootstrap/recheck/recheck.sh" small - "$tmp/caches" > "$tmp/said" 2>&1 || :
+  # A Mac's mktemp takes no notice of TMPDIR, so there this shows nothing.
+  [ -z "$(ls -A "$tmp/own")" ] || fail "a folder for temporary files is left after a proof with the specs $theirs"
+done
 
 [ $failed = 0 ] || exit 1
 echo "ok: recheck.sh refuses other specs and failed commands, and shows only plain text"
