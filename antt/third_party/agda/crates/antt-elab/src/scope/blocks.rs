@@ -656,7 +656,8 @@ impl<'a, 't> Scoper<'a, 't> {
                 }
                 cst::Decl::Use(u) if header_has_ended => {
                     let marks = (marks.public.is_some(), marks.unfoldable.is_some());
-                    out.extend(self.late_line(u, marks, admit)?);
+                    let leaves = u.leaves(marks.0, marks.1);
+                    out.extend(self.late_line(u, leaves, marks, admit)?);
                     k += 1;
                 }
                 // (a line of the header: one that is refused stops the file, but see `refused_leaves`)

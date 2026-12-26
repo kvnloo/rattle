@@ -446,6 +446,7 @@ impl<'a, 't> Scoper<'a, 't> {
     ) -> SResult<()> {
         let spelling = same[0].spelling.as_str();
         self.covers_no_library(glob, spelling)?;
+        self.note_what_a_glob_brings(spelling, glob);
         for row in same {
             // (one that wants the module's arguments cannot be named so)
             let passes = self.levels_passed(table, row);
@@ -562,6 +563,7 @@ impl<'a, 't> Scoper<'a, 't> {
         // (as a text writes it: a module may be brought under a reserved word, `«in»`)
         let shown = crate::names::shown(spelling);
         self.covers_no_library(glob, spelling)?;
+        self.note_what_a_glob_brings(spelling, glob);
         self.asked.led_into(module, glob.at);
         if let Some(first) = came_by.get(spelling) {
             if self
@@ -631,6 +633,49 @@ impl<'a, 't> Scoper<'a, 't> {
                 path = glob.path(),
                 name = crate::names::shown(&spelling)
             ),
+        )
+    }
+
+    fn note_what_a_glob_brings(&mut self, spelling: &str, glob: &Glob) {
+        let name = Unmarked::of(spelling).kept();
+        self.brought_by_globs.push((name, glob.path()));
+    }
+
+    /// [`Self::covers_no_library`] for a `use` line among declarations, whose first name the header does not show: `Err` if the path `path`, at `at`, would
+    /// begin at what a glob of the header brings, though its first name is a library's too.
+    pub(super) fn covers_no_library_below(&self, path: &str, at: Span) -> SResult<()> {
+        let first = antt_text::show::first_name(path);
+        let plain = Unmarked::of(first);
+        let Some((_, glob)) = self.brought_by_globs.iter().find(|it| it.0 == plain) else {
+            return Ok(());
+        };
+        // (what is nearer than the header covers the glob's name, and the library, in sight of the reader)
+        if first == crate::session::PRIM_MODULE_NAME
+            || self.lookup_local(first).is_some()
+            || self.block_named(first).is_some()
+            || (self.frames.module(first)).is_some_and(|it| it.0 > HEADER)
+            || (self.frames.means(first)).is_some_and(|it| it.own || it.at > HEADER)
+        {
+            return Ok(());
+        }
+        // (a host may name no libraries: then whether the whole path leads to a module says it)
+        let a_library = self.mounts.lie_below(first)
+            || match &self.libraries {
+                Some(all) => all.iter().any(|it| it == first),
+                None => {
+                    let was = self.asked.after_a_refusal.replace(true);
+                    let found = self.module_at_the_end_of(path, true, at).is_ok();
+                    self.asked.after_a_refusal.set(was);
+                    found
+                }
+            };
+        if !a_library {
+            return Ok(());
+        }
+        let name = crate::names::shown(first);
+        self.err(
+            at,
+            format!("the glob of `{glob}` brings `{name}`, which is also the library `{name}`. What a glob brings is nearer than a library, so it would cover that one in silence: begin this line's path with `package.{name}`"),
         )
     }
 

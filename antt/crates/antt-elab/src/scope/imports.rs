@@ -365,10 +365,12 @@ impl<'a, 't> Scoper<'a, 't> {
             by_name.into()
         }));
         let (own, mut u, mut leaf, mut applied) = (u, u, leaf, Vec::new());
+        // (beyond a mount the levels of the names before it are another module's)
+        let mut beyond_a_mount = false;
         // (the bound ends a circle of lines; a name may be passed twice, as an item's and as a module's)
         for _ in 0..=2 * leaves.len() {
             let first = u.tree.span_tokens().0;
-            let (whole, _, settled) = self.path_from_a_library_on(leaf);
+            let (whole, _, settled, mounted_below) = self.with_its_head(leaf);
             if let Some(it) = &u.applied {
                 let Some(levels) = &it.levels else {
                     return Ok(None);
@@ -377,19 +379,23 @@ impl<'a, 't> Scoper<'a, 't> {
                 let behind = names(&leaf.whole(self.src, self.toks)) - names(self.text(first));
                 let levels = levels.iter().map(|l| self.level_to_pass(l).map(Some));
                 let levels = Passes::new(levels.collect::<SResult<_>>()?);
-                applied.push(Applied {
-                    names: names(&whole).saturating_sub(behind),
-                    levels: it.rest.map_or(levels, |_| Passes::same()),
-                    at: self.span(first),
-                    owed: std::ptr::eq(u, own).into(),
-                });
+                if !beyond_a_mount {
+                    applied.push(Applied {
+                        names: names(&whole).saturating_sub(behind),
+                        levels: it.rest.map_or(levels, |_| Passes::same()),
+                        at: self.span(first),
+                        owed: std::ptr::eq(u, own).into(),
+                    });
+                }
             }
             if !self.heads.contains_key(&self.span(leaf.path)) {
                 break;
             }
+            beyond_a_mount |= mounted_below.is_some();
             // (a module and an item may share the name: the path goes through one of them)
+            let a_module = mounted_below.unwrap_or(settled > 0);
             let brings = |(_, it): &&(_, cst::UseLeaf)| {
-                it.path != leaf.path && it.groups.is_empty() == (settled > 0)
+                it.path != leaf.path && it.groups.is_empty() == a_module
             };
             let named = leaves.get(antt_text::show::first_name(self.text(first)));
             let Some((line, it)) = named.into_iter().flatten().find(brings) else {
@@ -567,15 +573,24 @@ impl<'a, 't> Scoper<'a, 't> {
         self.keep_the_empty_groups(u);
         // (a line that brings no name still has its arguments checked)
         if leaves.is_empty() && u.applied.is_some() && !two_dots {
-            self.waiting_lines.push((u, (public, unfoldable)));
+            self.waiting_lines
+                .push((u, (public, unfoldable), Vec::new()));
         }
+        // (a line waits leaf by leaf: the others are read now, and not again)
+        let mut pushed = false;
         // (what this line has been refused for already: a module, and its missing child if that was the cause)
         let mut told_of = Vec::new();
         for (k, leaf) in leaves.iter().enumerate() {
             let applied = self.applied_on_the_way(u, leaf)?;
             let (waits, applied) = (applied.is_none(), applied.unwrap_or_default());
-            if waits && k == 0 {
-                self.waiting_lines.push((u, (public, unfoldable)));
+            if waits {
+                if !std::mem::replace(&mut pushed, true) {
+                    self.waiting_lines
+                        .push((u, (public, unfoldable), Vec::new()));
+                }
+                if let Some(line) = self.waiting_lines.last_mut() {
+                    line.2.push(k);
+                }
             }
             let (mut whole, more, settled) = self.path_from_a_library_on(leaf);
             let mounted = self.by_its_mount(leaf);
@@ -884,10 +899,18 @@ impl<'a, 't> Scoper<'a, 't> {
         &self,
         leaf: &cst::UseLeaf,
     ) -> (String, Option<usize>, usize) {
+        let (whole, more, settled, _) = self.with_its_head(leaf);
+        (whole, more, settled)
+    }
+
+    /// [`Self::path_from_a_library_on`]. Last, where the path goes from that name down to a mount, so that the number says nothing of it: whether the
+    /// name is a module's there.
+    fn with_its_head(&self, leaf: &cst::UseLeaf) -> (String, Option<usize>, usize, Option<bool>) {
         let written = leaf.whole(self.src, self.toks);
         let Some(nearer) = self.heads.get(&self.span(leaf.path)) else {
             let mounted = self.by_its_mount(leaf);
-            return (mounted.map_or(written, |(whole, _)| whole), None, 0);
+            let whole = mounted.map_or(written, |(whole, _)| whole);
+            return (whole, None, 0, None);
         };
         let rest = written.split_once('.').map(|(_, rest)| rest);
         // (an item and a module under one name)
@@ -905,8 +928,11 @@ impl<'a, 't> Scoper<'a, 't> {
             false => whole.rsplit_once('.').map_or("", |(before, _)| before),
         };
         match self.below_a_mount(module) {
-            Some((below, _)) => (format!("{below}{}", &whole[module.len()..]), Some(0), 0),
-            None => (whole, Some(more), settled),
+            Some((below, _)) => {
+                let below = format!("{below}{}", &whole[module.len()..]);
+                (below, Some(0), 0, Some(a_module))
+            }
+            None => (whole, Some(more), settled, None),
         }
     }
 
@@ -1996,7 +2022,7 @@ impl<'a, 't> Scoper<'a, 't> {
 
     /// `head.member` at the end of a `use` path, where `head` is a row of `exports` that denotes no module: the row for the member.
     /// - A data type's constructor is a row of the table already. Of the rows that the bare `member` would bring, it is the one that is
-    ///   a constructor of `head`, as it stands there, with its own marks and fixity.
+    ///   the constructor `member` of `head`, as it stands there, with its own marks and fixity.
     /// - A record's field (its projection function) is a row of no table. The row is made
     ///   here, with `head`'s `pub` and `unfoldable` marks.
     ///
@@ -2030,9 +2056,10 @@ impl<'a, 't> Scoper<'a, 't> {
             );
         };
         let kind = self.globals.get(row.global).kind;
-        let of_head = |s: &Self, r: &Import| matches!(s.globals.get(r.global).kind, GlobalKind::Con { sort } if sort == row.global);
+        // (not another constructor of the type that the table shows under this spelling)
         if kind == GlobalKind::Sort
-            && let Some(own) = (self.asked.named(exports, member).iter()).find(|r| of_head(self, r))
+            && let Some(con) = self.globals.looks().con_of(row.global, member)
+            && let Some(own) = (self.asked.named(exports, member).iter()).find(|r| r.global == con)
         {
             return Ok((*own).clone());
         }
