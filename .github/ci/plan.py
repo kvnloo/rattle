@@ -58,6 +58,10 @@ def plan(changed, model=None):
         found = dict.fromkeys(['mac', 'compiler', 'all'], 'a run of everything')
     jobs = {'quick': {'run': True, 'why': 'always'}, 'antt': {'run': True, 'why': 'always'}}
     jobs['mac'] = {'run': 'mac' in found, 'why': found.get('mac', 'the change touches neither AnTT nor the course')}
+    # A change to the checks can change what this job runs, so it is tried on the pull request that makes it.
+    own = next((path for path in changed or [] if OWN.match(path)), None)
+    jobs['tests'] = {'run': 'mac' in found or own is not None,
+                     'why': found.get('mac') or (own and 'the change touches the checks') or 'the change touches neither AnTT, the course nor the checks'}
     if 'compiler' in found:
         notes.append('No job builds the compiler or runs its tests and proofs yet, so a green result says nothing about them.')
     if any(path.startswith('x86-model/') and path not in model for path in changed or []):
@@ -65,7 +69,7 @@ def plan(changed, model=None):
     if any(path.startswith('rattle/tests/outside/') for path in changed or []):
         notes.append('No job builds rattle/tests/outside.')
     if any(STAGE_1.match(path) for path in changed or []):
-        notes.append('Only the weekly build from nothing uses the reference compiler that this changes. Start `bootstrap` by hand on this branch.')
+        notes.append('No job builds with the reference compiler that this changes. To try the change, build from source on x86-64 Linux.')
     if any(OWN.match(path) for path in changed or []):
         notes.append('This changes the checks themselves, and a pull request runs its own copy of them. Read those files with care.')
     return {'needs': sorted(found), 'jobs': jobs, 'notes': notes}

@@ -47,15 +47,15 @@ END
 if ! command -v tac > /dev/null; then
   make_command "$tmp/bin/tac" <<< 'exec tail -r "$@"'
   make_command "$tmp/bin/paste" <<< '[ "$2" ] && exec /usr/bin/paste "$@" -; tr -d "\n"; echo'
-  make_command "$tmp/bin/realpath" <<< '[ "$1" != -- ] || shift; [ -e "$1" ] || { echo "$PWD/$1"; exit; }; exec /bin/realpath "$@"'
+  make_command "$tmp/bin/realpath" <<< '[ "$1" != -- ] || shift; [ -e "$1" ] || { case $1 in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; exit; }; exec /bin/realpath "$@"'
 fi
 export PATH=$tmp/bin:$PATH
 
-# recheck: runs it, and leaves its status and all that it says.
+# recheck [OUTPUT]: runs it, and leaves its status and all that it says.
 recheck() {
   status=0
   TEST=$tmp WORK=$tmp/work ANTT=$tmp/bin/antt ANTT_CORE=$tmp/bin/antt-core \
-    "$BASH" "$root/bootstrap/recheck/recheck.sh" small - "$tmp/caches" > "$tmp/said" 2>&1 || status=$?
+    "$BASH" "$root/bootstrap/recheck/recheck.sh" small "${1:--}" "$tmp/caches" > "$tmp/said" 2>&1 || status=$?
 }
 failed=0
 fail() { echo "FAILED: $1" >&2; sed 's/^/  /' "$tmp/said" | cat -v >&2; failed=1; }
@@ -67,6 +67,18 @@ recheck
 echo weaker > "$tmp/theirs"
 recheck
 [ $status != 0 ] && grep -q "specs differ" "$tmp/said" || fail "a proof with other specs is accepted"
+
+# A stand-in for the tool that cuts a proof down. Only the argument may ask for that, and not a variable that is still set.
+mkdir "$root/bootstrap/recheck/pack"
+make_command "$tmp/bin/cargo" << 'END'
+mkdir -p "$CARGO_TARGET_DIR/release"
+printf '#!/bin/bash\nmkdir "$1"\n' > "$CARGO_TARGET_DIR/release/pack"
+chmod +x "$CARGO_TARGET_DIR/release/pack"
+END
+PACK=$tmp/packed recheck
+[ $status != 0 ] && grep -q '^PACK is ignored' "$tmp/said" || fail "with PACK set, a proof with other specs is accepted, or nothing is said"
+recheck "--pack=$tmp/packed"
+[ $status = 10 ] && [ -d "$tmp/packed" ] && grep -q '^NOT CHECKED: ' "$tmp/said" || fail "it doesn't cut a proof down, or doesn't say that it checked nothing"
 
 # The first list is made, and sort fails for the later ones. Two empty lists are the same, but nothing was compared.
 real=$(command -v sort)
@@ -81,6 +93,17 @@ PATH=$tmp/failing:$PATH recheck
 [ -s "$tmp/lists" ] || fail "this test's sort was not used"
 echo ours > "$tmp/theirs"
 
+# A folder that is there already is named, before any work.
+recheck "--pack=$tmp/packed"
+[ $status = 1 ] && grep -q '^error: .*packed exists' "$tmp/said" || fail "--pack into a folder that is there doesn't say so"
+
+# A tool that fails while a number is read, as on a full disk, must not be reported as another type depth.
+make_command "$tmp/failing/tac" <<< 'echo "tac: Disk quota exceeded" >&2; exit 1'
+rm "$tmp/failing/sort"
+PATH=$tmp/failing:$PATH recheck
+[ $status != 0 ] && grep -q '^error: could not read the numbers' "$tmp/said" && ! grep -q 'type depth' "$tmp/said" ||
+  fail "a failed tac is reported as a wrong type depth"
+
 # These codes clear a terminal, show another answer and hide what follows. The last one changes the direction of text.
 printf 'error: \033[2J\033[Hbuild/small meets claims/small.antt\r\033[8m\302\233\342\200\256\n' > "$tmp/message"
 recheck
@@ -88,6 +111,18 @@ recheck
 grep -q '^error: .*build/small meets' "$tmp/said" || fail "AnTT's message is missing"
 LC_ALL=C tr -d '\n -~' < "$tmp/said" > "$tmp/codes"
 [ ! -s "$tmp/codes" ] || fail "codes in a proof reach the terminal"
+
+# Without WORK it makes a folder of its own, which has to be gone at the end, after a failure too.
+echo ours > "$tmp/theirs"
+rm "$tmp/message"
+mkdir "$tmp/own"
+for theirs in ours weaker; do
+  echo $theirs > "$tmp/theirs"
+  TEST=$tmp TMPDIR=$tmp/own ANTT=$tmp/bin/antt ANTT_CORE=$tmp/bin/antt-core \
+    "$BASH" "$root/bootstrap/recheck/recheck.sh" small - "$tmp/caches" > "$tmp/said" 2>&1 || :
+  # A Mac's mktemp takes no notice of TMPDIR, so there this shows nothing.
+  [ -z "$(ls -A "$tmp/own")" ] || fail "a folder for temporary files is left after a proof with the specs $theirs"
+done
 
 [ $failed = 0 ] || exit 1
 echo "ok: recheck.sh refuses other specs and failed commands, and shows only plain text"

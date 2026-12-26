@@ -64,6 +64,17 @@ cargo build --release -p antt -p antt-core
 
 Start with [the primer](docs/primer.md). See [the index](docs/README.md) for the rest of the documentation. [The standard library](lib/README.md) is in `lib/`, `editors/` has grammars for AnTT, and `antt lsp` provides a language server. Files ported from other projects are under `third_party/` and symlinked into the correct locations, so copy folders such as `lib/` with `cp -rL`.
 
+### The same bytes from two folders on macOS
+
+A plain release build holds the time it was made, and an ID that depends on the folder. [`tools/repro/build.sh`](tools/repro/build.sh) builds without both, in `target/repro/release`. [`tools/repro/check.sh`](tools/repro/check.sh) builds two copies of `antt` that way and compares the programs, which takes two full builds:
+
+```sh
+tools/repro/check.sh /tmp/antt-repro          # exit 0: the same
+tools/repro/check.sh --plain /tmp/antt-plain  # without the two settings: exit 1, they differ
+```
+
+This is about one Mac, with one Rust, Xcode and `CARGO_HOME`. It doesn't cover two Macs: the programs hold the path of `CARGO_HOME`, which has the user's name by default, and the versions of Apple's SDK and linker.
+
 ### Reading proof reports on Linux and Apple Silicon
 
 Run this quick check from the `antt` directory. It uses the [primer](docs/primer.md), bypasses the cache and needs no Rattle compiler.
@@ -89,14 +100,15 @@ From the repository root on Apple Silicon or x86-64 Linux, use the Rust and C to
 bash antt/tools/check-portability.sh
 ```
 
-The [automatic checks](../docs/ci.md) run the same eight tests on Linux, and on a Mac when AnTT changes. The command fails if Cargo fails or any named test fails to report a pass, including a renamed or ignored test.
+The [automatic checks](../docs/ci.md) run the same tests on Linux, and on a Mac when AnTT changes. The command fails if Cargo fails or any named test fails to report a pass, including a renamed or ignored test.
 
 - The primer checks the four verdicts above.
 - Both platforms compare normalized JSON reports against the same [checked-in fixtures](fixtures/surface) and check the exit code for each verdict. Of the 62 current cases, 57 expect a user error and exit 1. The other five exit 0. Three are accepted outright, one relies on an axiom and one admits holes under `--allow-holes`. [Normalization](crates/antt/tests/report.rs) leaves out build IDs, timings, step counts and other variable details. The script unsets `ANTT_BLESS_REPORT_GOLDENS` to avoid updating the expected reports during a check.
 - Four tests cover paths containing colons, a missing records directory, failing values in a proof report and a language server that cannot write its log.
-- Two tests exercise imports on case-insensitive filesystems and invalid filenames. To shorten compilation, the script builds `antt-elab` without optimization only for these two tests.
+- Two tests exercise imports on case-insensitive filesystems and invalid filenames. A third checks that a session doesn't open where the parts of an earlier run can't be moved away. To shorten compilation, the script builds `antt-elab` without optimization only for these three tests.
+- Regression tests for rows of the [soundness record](docs/soundness-record.md): one command-line test of unreadable module texts, and five whole test files of `antt-elab` on operator fixities and unreadable module paths.
 
-Three other stream tests need cache files that the current macOS build does not produce. This selection leaves cache reuse and invalidation open. It does not build the Rattle compiler or establish native macOS support.
+Three other tests of streams that cannot be written are left out. Two of them open `/dev/full`, which macOS lacks. This selection leaves cache reuse and invalidation open; the next section checks those. It does not build the Rattle compiler or establish native macOS support.
 
 ### Check what a second build reuses
 
@@ -149,6 +161,7 @@ antt-core --show NAME $ANTT_CACHE_DIR
 
 Here `NAME` is the fully qualified name of a definition, such as `std.Nat.add_comm`. `antt-core` rechecks the core terms that `antt check` wrote, using the slow kernel by default, and prints the elaborated form of the transitive closure of `NAME`'s type, so that you can check it against the intended statement. Note that:
 - `antt-core` does not read the project file, so any native extensions and axioms that the project uses must be passed to it via `--allow-native-ext` and `--allow-axioms`. See [the reference](docs/core-checker.md).
+- The slow kernel runs on Linux alone. On a Mac, `antt-core` stops and asks for `--kernel new`. That runs the fast kernel again, so it is not the slow-kernel check.
 - We intentionally do not pass `--interfaces` or `--recheck-links` to `antt` above, since doing so pulls in so-called interface files (as used by Rattle's Bazel integration) that act as another sort of cache.
 
 See [the overview](docs/overview.md) for a more detailed description of the trusted base and a comparison with other proof assistants.

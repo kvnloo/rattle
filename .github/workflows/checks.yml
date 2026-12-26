@@ -32,6 +32,7 @@ jobs:
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
       mac: ${{ steps.plan.outputs.mac }}
+      tests: ${{ steps.plan.outputs.tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +55,8 @@ jobs:
           persist-credentials: false
       - name: Test the scripts of these checks
         run: python3 .github/ci/test_ci.py
+      - name: Test the report of weakened contracts
+        run: python3 .github/ci/test_weakened.py
       - name: Check the workflow files
         env:
           VERSION: 1.7.12
@@ -74,6 +77,8 @@ jobs:
         run: bash rattle/bootstrap/check-stages-test.sh
       - name: Test how the recheck of a proof fails
         run: bash rattle/bootstrap/recheck/recheck_test.sh
+      - name: Test that the check of a download never passes after a failed step
+        run: python3 rattle/bootstrap/recheck/verify_faults.py
       - name: Test the processor check on made-up records
         run: bash rattle/bootstrap/check-cpu-test.sh
       - name: Read this runner's processor
@@ -125,10 +130,30 @@ jobs:
     timeout-minutes: 40
     steps: *antt
 
+  # Every AnTT test program, the kernels' and the fixtures' among them, which the two jobs above don't run.
+  tests:
+    needs: plan
+    if: needs.plan.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only downloads, as above.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: antt-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('antt/Cargo.lock') }}
+      - name: Run all of AnTT's tests
+        run: bash .github/ci/antt-tests.sh
+
   required:
     # Not just `always()`: in someone's own fork nothing else runs. Here the first part is always true.
     if: github.repository == 'rattlelang/rattle' && always()
-    needs: [plan, quick, antt, mac]
+    needs: [plan, quick, antt, mac, tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -37,20 +37,32 @@ export PATH="$HOME/.rattleup/bin:$PATH"
 
 This lasts until you close the terminal. To keep it, add the line to `~/.zshrc`.
 
-**On Linux, or an older Mac**, there's no ready-made copy yet, so you build it. You need [rustup](https://rustup.rs), a C compiler and about 9 GiB of memory, and it takes about 15 minutes. We've tried x86-64 Linux and Apple Silicon, but no Intel Mac.
+**The ready-made copy is out of date.** It was built before the fixes of 23 December ([#79](https://github.com/rattlelang/rattle/pull/79)), so it can accept some false statements that the current source refuses. It's fine for these lessons. For a result that matters, build the current source as below. It has [known faults](../../antt/docs/soundness-record.md) too.
+
+**On Linux, or a Mac with an Intel processor**, there's no ready-made copy yet, so you build it. You need [rustup](https://rustup.rs), a C compiler and about 9 GiB of memory, and it takes about 15 minutes. We've tried x86-64 Linux and Apple Silicon, but no Intel Mac. The first build also downloads the version of Rust that AnTT uses.
+
+If you already built AnTT by following the [main README](../../README.md#check-your-first-proof), don't build it again. Go back to the top folder, `rattle`, and skip to the last block of this section.
 
 <!-- not run: it builds AnTT, which takes about 15 minutes -->
 ```sh
 git clone --depth 1 https://github.com/rattlelang/rattle
 cd rattle/antt
 cargo build --release -p antt
-export PATH="$PWD/target/release:$PATH"
 cd ..
 ```
 
+Then, from the folder `rattle`, put `antt` on your path:
+
+<!-- not run: it changes the reader's own shell -->
+```sh
+export PATH="$PWD/antt/target/release:$PATH"
+```
+
+This lasts until you close the terminal. In a new one, go to the folder `rattle` and run that line again.
+
 ## Get the lessons
 
-If you built AnTT, you have them already. Otherwise, this gets only the lessons and AnTT's library, which takes about 20 MB of disk:
+If you built AnTT, you have them already. Otherwise, this gets only the lessons and AnTT's library, which takes about 25 MB of disk. It uses `git`. If your Mac offers to install the command line developer tools when you first type `git`, accept, and then run the commands again.
 
 <!-- not run: it downloads from GitHub -->
 ```sh
@@ -103,9 +115,11 @@ Without it, you can still do the first part of each lesson and read the second. 
 
 A script runs the commands in these lessons, makes the same edits as you, and compares what's printed with what the lesson shows. It also checks that each exercise is refused until it's solved, and that a solution doesn't change the promises.
 
+From the top of the repository:
+
 <!-- not run: this is the script itself -->
 ```sh
-python3 docs/learn/check.py            # from the top of the repository
+python3 docs/learn/check.py
 ```
 
-It needs Python 3.9 or later and `antt` on your path. Without the Rattle compiler, it says which parts it didn't check. The idea of checking a tutorial's output came from the first-proof pages of [rattle-foundation](https://github.com/rattle-foundation/rattle) and [openrattleorg](https://github.com/openrattleorg/rattle).
+It needs the whole repository, so it fails in the small copy from [Get the lessons](#get-the-lessons). It also needs Python 3.9 or later and `antt` on your path. It reads your copy of the lesson files, so run it before you change them, or it reports your changes as wrong. Without the Rattle compiler, it says which parts it didn't check. The idea of checking a tutorial's output came from the first-proof pages of [rattle-foundation](https://github.com/rattle-foundation/rattle) and [openrattleorg](https://github.com/openrattleorg/rattle).

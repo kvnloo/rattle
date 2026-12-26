@@ -45,7 +45,7 @@ Today the proof checker, AnTT, runs on Apple Silicon. The compiler in this repos
 
 - [x] Run eight AnTT portability checks on Apple Silicon and Linux ([#13](https://github.com/rattlelang/rattle/pull/13), [#17](https://github.com/rattlelang/rattle/pull/17))
 - [x] Reuse earlier proof results safely on a Mac ([#23](https://github.com/rattlelang/rattle/pull/23))
-- [x] Install a pinned proof checker on a Mac and check that it works ([rattleup](https://github.com/rattlelang/rattleup), preview)
+- [x] Install a pinned proof checker on a Mac and check that it works ([rattleup](https://github.com/rattlelang/rattleup), preview). The pinned checker is older than the fixes of 23 December ([#79](https://github.com/rattlelang/rattle/pull/79)) and can accept some false statements that the current source refuses
 - [ ] Enforce memory limits on a Mac ([#24](https://github.com/rattlelang/rattle/pull/24))
 - [ ] Write ARM64 instructions and signed Mac programs from Rattle, with proofs ([#63](https://github.com/rattlelang/rattle/pull/63) has the instructions)
 - [ ] Publish our own Mac code generator, and compare its answers with other public ports such as [xymoxy/rattle](https://github.com/xymoxy/rattle)
@@ -61,10 +61,11 @@ A signature tells you who published a program. We want you to be able to check w
 
 **Done when** someone on a clean machine can check that the exact file they downloaded keeps a promise they chose, without trusting the publisher's compiler or build machine.
 
-- [ ] Start with one small x86-64 Linux program and the existing [recheck tool](rattle/bootstrap/recheck/README.md)
-- [ ] Check the proof, regenerate the program from what was proved and compare it with the download byte for byte
-- [ ] Refuse a changed program, a proof of a different program and a proof of a weaker promise
-- [ ] Publish the time, memory and proof size this takes, and what the recipient still has to trust
+- [x] Start with one small x86-64 Linux program and the existing [recheck tool](rattle/bootstrap/recheck/README.md): [`cat`](rattle/bootstrap/recheck/DOWNLOADS.md)
+- [x] [Check the proof](rattle/bootstrap/recheck/verify.sh), regenerate the program from what was proved and compare it with the download byte for byte
+- [x] [Refuse](rattle/bootstrap/recheck/verify_test.sh) a changed program, a proof of a different program and a proof of a weaker promise
+- [x] Publish [the time, memory and proof size](rattle/bootstrap/recheck/DOWNLOADS.md#what-it-takes) this takes, and [what the recipient still has to trust](rattle/bootstrap/recheck/DOWNLOADS.md#what-you-still-trust)
+- [ ] Put a program and its proof up for download, and have someone else check them on their own machine
 
 ### 5. Repairs you can trust
 

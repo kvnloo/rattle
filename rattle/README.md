@@ -86,6 +86,8 @@ bazel test //compiler:proved //compiler:verdicts   # the compiler's own proofs
 
 The `rattle` executable checks these proofs itself, and it is not verified since it links AnTT and musl. You can [recheck the backend's proofs](bootstrap/recheck/README.md) with AnTT alone.
 
+If someone gave you a small program and its proof, you can [check what it does](bootstrap/recheck/DOWNLOADS.md) without building the compiler.
+
 ## Layout
 
 | Folder | Contents |
@@ -94,7 +96,7 @@ The `rattle` executable checks these proofs itself, and it is not verified since
 | `library/` | `core`, `alloc`, `std` and the allocators, with their proofs |
 | `logic/` | The semantics of MIR and the program logic, as AnTT libraries |
 | `bootstrap/`, `reference/` | The backend and front end, written in AnTT, that bootstrap the compiler |
-| `examples/` | Larger verified programs, such as [a compiler](examples/exprc/README.md), [zlib](examples/zlib/README.md) and [a ray tracer](examples/ray_tracer/README.md), and small libraries for [SHA-256](examples/sha256/README.md), [versions](examples/versions/README.md) and [JSON strings](examples/json_strings/README.md) |
+| `examples/` | Larger verified programs, such as [a compiler](examples/exprc/README.md), [zlib](examples/zlib/README.md), [a `sha256sum` that you can check](examples/sha256sum/README.md) and [a ray tracer](examples/ray_tracer/README.md), and small libraries for [SHA-256](examples/sha256/README.md), [versions](examples/versions/README.md) and [JSON strings](examples/json_strings/README.md) |
 | `tests/` | Compiler tests, [smaller verified programs](tests/programs/README.md) and [broken programs to repair](tests/repairs/README.md) |
 | `docs/` | The guide, the threat model, and references for [macros](docs/MACROS.md) and handwritten proofs |
 | `tools/` | [The formatter](tools/format/README.md), [a tracer](tools/tracer/README.md) and other utilities |
