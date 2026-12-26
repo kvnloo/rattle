@@ -152,12 +152,8 @@ cd "$work"
 find proof download ! -type f ! -path proof > others
 [ ! -s others ] || refuse "the proof has changed during the check"
 
-if [ -z "$tools" ]; then
-  tools=$root/build/cargo/release
-  (cd "$root/../antt" && CARGO_TARGET_DIR="$root/build/cargo" cargo build --release --locked --package antt --package antt-core) ||
-    unable "antt could not be built"
-fi
-# A checkout has the script that writes these modules, and a download for this check only has the modules.
+# A checkout has the script that writes the modules below, and a download for this check only has the modules. Its Bash is
+# found first, so that nobody waits for AnTT to be built only to be told to install it.
 if [ -e "$root/bootstrap/mounts/generate.sh" ]; then
   # A Mac's own Bash is too old for that script, so this takes the first newer one in PATH.
   find_bash() {
@@ -172,6 +168,14 @@ if [ -e "$root/bootstrap/mounts/generate.sh" ]; then
     type -ap bash > "$work/shells" || :
     find_bash < "$work/shells" || unable "in a checkout this needs Bash 5 or later in PATH. On a Mac: brew install bash"
   }
+fi
+
+if [ -z "$tools" ]; then
+  tools=$root/build/cargo/release
+  (cd "$root/../antt" && CARGO_TARGET_DIR="$root/build/cargo" cargo build --release --locked --package antt --package antt-core) ||
+    unable "antt could not be built"
+fi
+if [ -e "$root/bootstrap/mounts/generate.sh" ]; then
   "$shell" "$root/bootstrap/mounts/generate.sh" || unable "the modules in build/mounts could not be written"
 fi
 [ -d "$root/build/mounts" ] || unable "the folder build/mounts is missing"
