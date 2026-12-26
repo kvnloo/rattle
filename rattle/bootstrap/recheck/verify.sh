@@ -172,7 +172,12 @@ fi
 
 if [ -z "$tools" ]; then
   tools=$root/build/cargo/release
-  (cd "$root/../antt" && CARGO_TARGET_DIR="$root/build/cargo" cargo build --release --locked --package antt --package antt-core) ||
+  # On a Mac, the link-time optimization that AnTT asks for takes more than 8 GiB of memory, so it is built without. Only
+  # the way of optimizing changes: overflow is still checked.
+  (
+    [[ $OSTYPE != darwin* ]] || export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+    cd "$root/../antt" && CARGO_TARGET_DIR="$root/build/cargo" cargo build --release --locked --package antt --package antt-core
+  ) ||
     unable "antt could not be built"
 fi
 if [ -e "$root/bootstrap/mounts/generate.sh" ]; then

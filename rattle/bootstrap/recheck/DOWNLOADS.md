@@ -88,7 +88,7 @@ It doesn't promise that it ends, or how fast it is. It may stop early if it runs
 The first run builds AnTT, and that needs more than the check itself:
 
 - On x86-64 Linux, about 6 GB of memory for the largest process and about 10 minutes.
-- On a Mac, more than 8 GiB of memory. We stopped the build when it passed that, after 10 minutes, on an Apple Silicon Mac with 10 processors and 16 GB. A Mac can check these programs, but not run them: they are for x86-64 Linux.
+- On a Mac, about 7 GiB of memory and about 3 minutes, measured on an Apple Silicon Mac with 10 processors and 16 GB. For that, `verify.sh` builds AnTT there without link-time optimization. With it, the build passed 8 GiB. A Mac can check these programs, but not run them: they are for x86-64 Linux.
 
 The times and memory below leave that build out.
 
