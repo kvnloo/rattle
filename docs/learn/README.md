@@ -115,9 +115,11 @@ Without it, you can still do the first part of each lesson and read the second. 
 
 A script runs the commands in these lessons, makes the same edits as you, and compares what's printed with what the lesson shows. It also checks that each exercise is refused until it's solved, and that a solution doesn't change the promises.
 
+From the top of the repository:
+
 <!-- not run: this is the script itself -->
 ```sh
-python3 docs/learn/check.py            # from the top of the repository
+python3 docs/learn/check.py
 ```
 
 It needs the whole repository, so it fails in the small copy from [Get the lessons](#get-the-lessons). It also needs Python 3.9 or later and `antt` on your path. It reads your copy of the lesson files, so run it before you change them, or it reports your changes as wrong. Without the Rattle compiler, it says which parts it didn't check. The idea of checking a tutorial's output came from the first-proof pages of [rattle-foundation](https://github.com/rattle-foundation/rattle) and [openrattleorg](https://github.com/openrattleorg/rattle).

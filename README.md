@@ -65,8 +65,10 @@ The [roadmap](ROADMAP.md) lists the steps to each goal and how we'll know it's m
 **On an Apple Silicon Mac**, you can skip the build. [rattleup](https://github.com/rattlelang/rattleup#start-here) downloads a ready-made proof checker, checks the file and tests that it works. It's an early preview, it isn't signed by Apple, and it doesn't include the Rattle compiler. The download comes with a small proof you can check straight away:
 
 ```sh
-"$HOME/.rattleup/bin/antt" check "$HOME/.rattleup/current/share/primer/src/Toy.antt"   # 28 declarations admitted
+"$HOME/.rattleup/bin/antt" check "$HOME/.rattleup/current/share/primer/src/Toy.antt"
 ```
+
+It should report 28 declarations admitted.
 
 To write a proof yourself, go on to [the short course](docs/learn/README.md).
 
@@ -79,9 +81,11 @@ git clone https://github.com/rattlelang/rattle
 cd rattle/antt
 cargo build --release -p antt
 cd docs/primer
-../../target/release/antt check --no-cache src/Toy.antt     # finished: 28 declarations admitted
-../../target/release/antt check --no-cache src/Holes.antt   # unfinished: refused, with its open goals
+../../target/release/antt check --no-cache src/Toy.antt
+../../target/release/antt check --no-cache src/Holes.antt
 ```
+
+The first file is finished, so it reports 28 declarations admitted. The second is unfinished, so it is refused, with its open goals.
 
 **New to proofs?** Take [the short course](docs/learn/README.md). It starts with a bug that four tests missed, and the first five lessons need only the proof checker.
 
