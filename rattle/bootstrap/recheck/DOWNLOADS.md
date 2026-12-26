@@ -14,10 +14,10 @@ It works for small x86-64 Linux programs that are published this way. There are 
 
 ## Run it
 
-1. Get a fresh checkout of this repository, and install [Rust](https://rustup.rs) and a C compiler. Don't take the checkout from the program's publisher. On a Mac, also run `brew install bash`, and add `--kernel=new` in step 4.
+1. Install `git`, [Rust](https://rustup.rs) and a C compiler, and get a fresh checkout of this repository. Don't take the checkout from the program's publisher. On a Mac, also run `brew install bash`, and add `--kernel=new` in step 4.
 2. Unpack the program and its proof into a new folder outside the checkout.
 3. Read the promise in [`claims/`](claims/sha256sum.antt), and the definitions that it names in [`specs`](../../examples/sha256sum/specs/Lib.antt). The program's own page says it in words and explains the notation.
-4. In the checkout's `rattle` folder, run this. The first run builds AnTT, which takes longer.
+4. In the checkout's `rattle` folder, run this. The first run builds AnTT, which needs network access for Rust and its crates, and more time and memory than later runs ([what it takes](#what-it-takes)). Allow about 2 GB of disk.
 
 ```sh
 bootstrap/recheck/verify.sh ~/new/sha256sum sha256sum ~/new/sha256sum.proof
@@ -85,7 +85,12 @@ It doesn't promise that it ends, or how fast it is. It may stop early if it runs
 | `sha256sum` | 49,152 bytes | 46 MB in 1,912 files | 15 MB |
 | `cat` | 32,768 bytes | 41 MB in 1,739 files | 13 MB |
 
-The times leave out building AnTT, which takes about 10 minutes more the first time.
+The first run builds AnTT, and that needs more than the check itself:
+
+- On x86-64 Linux, about 6 GB of memory for the largest process and about 10 minutes.
+- On a Mac, more than 8 GiB of memory. We stopped the build when it passed that, after 10 minutes, on an Apple Silicon Mac with 10 processors and 16 GB. A Mac can check these programs, but not run them: they are for x86-64 Linux.
+
+The times and memory below leave that build out.
 
 | Program | Machine | Checkers | Time | Memory |
 | --- | --- | --- | --- | --- |
@@ -123,4 +128,4 @@ bootstrap/recheck/recheck.sh cat --pack=build/cat.proof $(bootstrap/recheck/cach
 bootstrap/recheck/recheck.sh cat build/cat build/cat.proof
 ```
 
-For `sha256sum`, the folder is `examples/sha256sum`. Publish `build/cat` and `build/cat.proof`. This is not the file that `rattle` makes, since the small compiler doesn't optimize. Cutting took the proof of `cat` from 3.9 GB to 41 MB. It leaves out only what the check doesn't need. If it left out more, the check would fail.
+The second command checks nothing of the program. It exits with 10 when it has made the folder, so a script with `set -e` has to allow that. The folder must not exist yet. For `sha256sum`, the folder is `examples/sha256sum`. Publish `build/cat` and `build/cat.proof`. A plain `tar` records your user name in the archive, so give it `--owner=0 --group=0 --numeric-owner` (GNU tar). This is not the file that `rattle` makes, since the small compiler doesn't optimize. Cutting took the proof of `cat` from 3.9 GB to 41 MB. It leaves out only what the check doesn't need. If it left out more, the check would fail.
