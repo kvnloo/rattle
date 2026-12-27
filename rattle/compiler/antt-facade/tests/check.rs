@@ -774,6 +774,8 @@ fn a_kept_cache_sees_each_edit_of_a_snippet() {
 #[test]
 fn refuses_a_cache_that_saw_a_fault() {
     let cache = std::env::temp_dir().join(format!("antt-facade-fault-{}", std::process::id()));
+    // An earlier run with the same process ID may have left its fault here.
+    let _ = std::fs::remove_dir_all(&cache);
     let is_accepted = || {
         let mut project = Project::default();
         project.add_module(&path(&["Own"]), Module::default());
