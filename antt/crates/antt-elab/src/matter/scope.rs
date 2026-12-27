@@ -141,6 +141,8 @@ pub enum Finding in Scope {
     InfixNameIsLentToo = "infix-name-is-lent-too" { written: NamedItem, in_front: NamedItem },
     /// A host lends a name behind a type that has a member of that name.
     LentNameIsAMemberToo = "lent-name-is-a-member-too" { written: NamedItem, owner: NamedItem },
+    /// An operator is written behind a name between its arguments, where in front of them the same name is a member of an item.
+    InfixNameIsAMemberToo = "infix-name-is-a-member-too" { written: NamedItem, in_front: NamedItem },
     /// A path goes on behind a definition that is spelled like a child of its module, in a term that a host hands over; or like the next name of a mount's path, behind a row.
     PathGoesToAChildThatIsNotInReach = "path-goes-to-a-child-that-is-not-in-reach" { written: NamedItem, definition: NamedItem, labels: Box<NamedItem>, module: Box<NamedModule> },
     /// A numeral stands in a pattern.
@@ -3707,6 +3709,12 @@ impl Worded for Finding {
                 to.words(" is ambiguous: ");
                 ticked(to, owner);
                 to.words(" has a field or constructor of that name, and the front end gives the name another meaning too; rename the field or constructor");
+            }
+            Finding::InfixNameIsAMemberToo { written, in_front } => {
+                ticked(to, written);
+                to.words(" is ambiguous: in front of its arguments, ");
+                ticked(to, in_front);
+                to.words(" is a field or constructor, and between them this would be the module's operator; write the module's whole name behind `package.`, or bring the module in `as` another name");
             }
             Finding::PathGoesToAChildThatIsNotInReach {
                 written,

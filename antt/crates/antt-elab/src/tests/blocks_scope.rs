@@ -1051,7 +1051,7 @@ mod X (a : L.O.N) where
   t = Type 0
 data L : Type 0 where
   c : L
-### star-above-a-line ok
+### star-above-a-line no further down
 == A
 from L.O use N, Box
 data U : Type 0 where
@@ -2093,6 +2093,51 @@ mod X where
 pub from X use k
 h : Id N k (s z)
 h = refl
+== A.K
+from L.O use N, z
+pub k : N
+k = z
+### glob-covered-by-a-later-name-is-not-lent no further down
+== A
+from L.O use N, z, Box
+mod K
+from K use *
+record Z : Type 0 where
+  b : Box N
+  open b use *
+  p : Id N it z
+pub it : N
+it = z
+== A.K
+from L.O use N, z
+pub it : N
+it = z
+### glob-covered-by-a-later-name-and-the-field-is-listed ok
+== A
+from L.O use N, z, Box
+mod K
+from K use *
+record Z : Type 0 where
+  b : Box N
+  open b use it
+  p : Id N it z
+pub it : N
+it = z
+== A.K
+from L.O use N, z
+pub it : N
+it = z
+### a-field-is-still-lent-beside-a-glob-of-other-names ok
+== A
+from L.O use N, z, s, Box
+mod K
+from K use *
+record Z : Type 0 where
+  b : Box N
+  open b use *
+  p : Id N it z
+pub other : N
+other = k
 == A.K
 from L.O use N, z
 pub k : N
@@ -4954,4 +4999,57 @@ mod U where
   from X N.z use d
   t : Id N (get N) N.z
   t = refl
+### a-field-lent-over-a-declaration-further-down no further down
+== A
+from L.O use N, z, s, Box
+mod W where
+  record Z : Type 0 where
+    b : Box N
+    open b use *
+    p : Id N it (s z)
+  pub it : N
+  it = z
+### a-field-lent-over-a-line-further-down no further down
+== A
+from L.O use N, z, Box
+mod W where
+  record Z : Type 0 where
+    b : Box N
+    open b use *
+    p : Id N it z
+  from L.O use one as it
+### a-field-lent-over-a-line-of-the-block-around no further down
+== A
+from L.O use N, z, Box
+mod V where
+  mod W where
+    record Z : Type 0 where
+      b : Box N
+      open b use *
+      p : Id N it z
+  from L.O use one as it
+### an-operator-lent-over-a-declaration-further-down no `+` is not in scope
+== A
+from L.O use N, z, s
+record Ops : Type 0 where
+  infixl 6 ◌+◌
+  ◌+◌ : N → N → N
+mod W where
+  record Z : Type 0 where
+    o : Ops
+    open o use *
+    p : Id N (z + z) z
+  infixl 6 ◌+◌
+  pub ◌+◌ : N → N → N
+  a + b = a
+### a-field-is-still-lent-where-the-block-takes-another-name ok
+== A
+from L.O use N, z, Box
+mod W where
+  record Z : Type 0 where
+    b : Box N
+    open b use *
+    p : Id N it z
+  pub other : N
+  other = z
 ";
