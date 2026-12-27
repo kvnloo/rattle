@@ -8,6 +8,17 @@ use crate::matter::scope::Finding;
 use antt_text::show::Step;
 use layers::{Module, Takes};
 
+/// A line of the header that waits: the line, its marks, and which of its leaves wait with it.
+pub(super) type WaitingLine<'a> = (&'a cst::UseDecl, (bool, bool), Vec<usize>);
+
+/// The leaves of `u` whose places are in `waited`.
+fn those_that_waited(u: &cst::UseDecl, marks: (bool, bool), waited: &[usize]) -> Vec<cst::UseLeaf> {
+    let all = u.leaves(marks.0, marks.1).into_iter().enumerate();
+    all.filter(|it| waited.contains(&it.0))
+        .map(|it| it.1)
+        .collect()
+}
+
 /// A name that such a line has brought, or such a name of the header's, if it passes terms or leads to names that do.
 pub(super) struct UsedHere {
     name: String,
@@ -77,21 +88,24 @@ impl<'a, 't> Scoper<'a, 't> {
         admit: &mut dyn Admit,
     ) -> SResult<Vec<Scoped>> {
         let mut waiting = std::mem::take(&mut self.waiting_lines);
-        let names = (waiting.iter().flat_map(|it| it.0.leaves(false, false)))
-            .map(|it| (it.local(), Takes::Applied(false, false)));
+        let names = (waiting
+            .iter()
+            .flat_map(|it| those_that_waited(it.0, it.1, &it.2)))
+        .map(|it| (it.local(), Takes::Applied(false, false)));
         (self.frames).cover(self.frames.top(), self.by_name(names));
         let mut out = Vec::new();
         while !waiting.is_empty() {
             // (a line whose path begins with a name of a later one comes after that)
-            let free = |it: &(&cst::UseDecl, _)| {
+            let free = |it: &WaitingLine<'_>| {
                 let path = self.text(it.0.tree.span_tokens().0);
                 (self.covered_below(antt_text::show::first_name(path))).is_none_or(|by| {
                     let (first, last) = it.0.span_tokens();
                     (first..=last).contains(&by.0)
                 })
             };
-            let (line, marks) = waiting.remove(waiting.iter().position(free).unwrap_or(0));
-            out.extend(self.late_line(line, marks, admit)?);
+            let (line, marks, waited) = waiting.remove(waiting.iter().position(free).unwrap_or(0));
+            let leaves = those_that_waited(line, marks, &waited);
+            out.extend(self.late_line(line, leaves, marks, admit)?);
         }
         self.share_constructors_with_the_header();
         self.read_the_empty_groups();
@@ -186,11 +200,11 @@ impl<'a, 't> Scoper<'a, 't> {
     pub(super) fn late_line(
         &mut self,
         u: &'a cst::UseDecl,
+        leaves: Vec<cst::UseLeaf>,
         marks: (bool, bool),
         admit: &mut dyn Admit,
     ) -> SResult<Vec<Scoped>> {
         self.known = None;
-        let leaves = u.leaves(marks.0, marks.1);
         let (in_the_body, top) = (u.in_the_body, self.frames.top());
         self.lines_of = match self.frames[top].module {
             _ if !in_the_body => HEADER,
@@ -400,6 +414,10 @@ impl<'a, 't> Scoper<'a, 't> {
             some.rooted(self.src, self.toks),
             antt_text::show::first_name(path),
         );
+        // (the path before an empty list goes by the glob's name)
+        if in_the_body && !rooted && !leaves.is_empty() {
+            self.covers_no_library_below(path, at)?;
+        }
         // (`use T.{T}` further down leaves the module in sight, if `T` is a type)
         let held = (plain || self.in_a_named_block()) && !rooted;
         let taken = self.covered_before_a_dot(path).filter(|_| held);
@@ -489,6 +507,14 @@ impl<'a, 't> Scoper<'a, 't> {
             (it, whole.get(path.len() + 1..).map(String::from))
         };
         let leaves = Vec::from_iter(leaves.iter().map(item));
+        // (a leaf of the header that waited is read in the module's table. A type of the same name still comes first)
+        if u.applied.is_none() && !path.contains('.') && !rooted {
+            for (leaf, item) in &leaves {
+                if let Some(item) = item {
+                    self.is_not_covered(path, item, &table, self.span(leaf.path))?;
+                }
+            }
+        }
         self.late_leaves_from((table, at), (&leaves, [in_the_body, false, rooted]), admit)
     }
 
@@ -629,8 +655,7 @@ impl<'a, 't> Scoper<'a, 't> {
                 let of = item.map_or("", |it| antt_text::show::first_name(it.name.text));
                 let of = self.asked.named(&table, of).first().map(|it| it.global);
                 let con = |it: &&Import| {
-                    of.map(|sort| GlobalKind::Con { sort })
-                        == Some(self.globals.get(it.global).kind)
+                    of.and_then(|sort| self.globals.looks().con_of(sort, own)) == Some(it.global)
                 };
                 rows.retain(|it| behind == Some(false) || behind.is_some() && (!plain || con(it)));
                 fixity = rows.first().and_then(|it| it.fixity);

@@ -913,7 +913,12 @@ impl<'a, 't> Scoper<'a, 't> {
                 {
                     (name, taken) = (first_name(&below).to_string(), 1 + more);
                     self.asked.asks_for(&name);
-                    table = self.held(&name).and_then(Result::ok).map(Arc::clone);
+                    // (behind a name that was given terms, what is mounted there wants its own, as a child does)
+                    let mounted = self.held(&name).and_then(Result::ok).map(Arc::clone);
+                    table = match &table {
+                        Some(from) => mounted.map(|it| self.behind_the_terms_of(from, it)),
+                        None => mounted,
+                    };
                     route = name.clone();
                 }
                 while taken + 1 < names.len() {

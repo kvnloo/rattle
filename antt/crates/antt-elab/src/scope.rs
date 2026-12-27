@@ -272,6 +272,7 @@ struct Frame<'a> {
 
 use locals::{Local, Locals};
 mod late_lines;
+use late_lines::WaitingLine;
 
 mod locals;
 
@@ -921,7 +922,7 @@ pub struct Scoper<'a, 't> {
     /// what a name that is not in scope is told)
     taken_from: NamedTables,
     /// the header's lines that are read when the file's parameters are in scope, with their marks `pub` and `unfoldable`
-    waiting_lines: Vec<(&'a cst::UseDecl, (bool, bool))>,
+    waiting_lines: Vec<WaitingLine<'a>>,
     /// the empty groups of `use` lines whose paths are still to be read ([`Self::read_the_empty_groups`])
     empty_groups: Vec<cst::UseLeaf>,
     /// their refusals, which are told unless the file stops: then their modules may not have been fetched
@@ -966,6 +967,8 @@ pub struct Scoper<'a, 't> {
     heads: Arc<crate::session::tree::Heads>,
     /// the first names of the header's `use` paths that were read among the libraries and are not written behind `package.` ([`Self::check_fresh`])
     read_as_libraries: Vec<Unmarked<'static>>,
+    /// what the header's globs have brought, each with the path of its glob ([`Self::covers_no_library_below`])
+    brought_by_globs: Vec<(Unmarked<'static>, String)>,
     /// the first names of those that are written behind `package.`
     behind_package: Vec<Unmarked<'static>>,
     /// the budget of the thread this scoper runs on ([`Scoper::new`]). Every cycle of
@@ -1446,6 +1449,7 @@ impl<'a, 't> Scoper<'a, 't> {
             libraries: None,
             heads: Default::default(),
             read_as_libraries: Vec::new(),
+            brought_by_globs: Vec::new(),
             behind_package: Vec::new(),
             stack,
             in_private: false,
