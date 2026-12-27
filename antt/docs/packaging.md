@@ -94,6 +94,7 @@ What each part means:
     A leaf that names an item covers the glob's items of that spelling, and one that names a module its module: the two kinds share a spelling (§1.2 item 5).
     What an `open` line, a `where` block or a binder brings is no name of the module: it hides a glob's name as it hides a leaf's, and the row stays.
     What is covered makes no row, so it is not passed on either.
+    Nor does `open … use *` lend a field under a name that a glob would bring and a declaration covers: above the declaration the name is not in scope.
     But a leaf that names the very thing that the glob would bring under that spelling is the same thing by two lines: one row, with the marks of both (§1.2 item 5, "Passing on").
     A leaf that names a module, under whatever name, also covers a glob's row for that module: a module has one name in a file (at each choice of levels).
     So a leaf without `pub` that gives the module another name passes it on under neither name, though a `pub` glob stands beside it.

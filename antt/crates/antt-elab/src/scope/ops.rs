@@ -3,7 +3,7 @@
 
 //! The operators in scope, and the resolution of an application sequence by them (spec §2.4).
 
-use super::means::Dotted;
+use super::means::{Begins, Dotted};
 use super::*;
 
 /// [`OpId`]s from here on index the sequence's [`Qualified`] operators, not the [`OpIndex`].
@@ -79,6 +79,21 @@ impl<'a, 't> Scoper<'a, 't> {
         let module = &text[..=dot];
         let before = &name.names[..name.names.len() - first.len()];
         for row in &rows {
+            // In front of its arguments `M.◌+◌` may be a member of an item spelled `M`, by whatever road the path comes to the two.
+            // Then the infix form is refused: one name must not mean two things.
+            let in_front = format!("{before}{}", row.spelling);
+            let whole = Dotted {
+                names: &in_front,
+                ..name
+            };
+            if self.ends_at_a_member_that_covers(whole, table, &row.spelling) {
+                return self.finds_cold(span, |_| {
+                    crate::matter::scope::Finding::InfixNameIsAMemberToo {
+                        written: Self::dotted_name(name),
+                        in_front: Self::dotted_name(Dotted::plain(&in_front)),
+                    }
+                });
+            }
             let recorded = self.resolutions.len();
             let Named::Term(head) = self.module_member(table, &row.spelling, span, name)? else {
                 return Ok(false);
@@ -107,6 +122,38 @@ impl<'a, 't> Scoper<'a, 't> {
             });
         }
         Ok(!rows.is_empty())
+    }
+
+    /// Whether `whole`, the name `Q.x` of an operator as it is written in front of its arguments, is read as a member of an item spelled `Q` that covers a row `x` of
+    /// `table`, the module in which the infix form finds the operator ([`Self::covers`]: what "means the member of" goes by). The item may stand under `Q` itself, or in a table that the way to
+    /// `Q` passes: beside the module's row, behind a module that passes both names on, or beside a named block.
+    #[cold]
+    #[inline(never)]
+    fn ends_at_a_member_that_covers(
+        &self,
+        whole: Dotted<'_>,
+        table: &ModuleExports,
+        x: &str,
+    ) -> bool {
+        let item = match self.path_begins(whole) {
+            Begins::Type(item, ..) => Some(item),
+            Begins::Modules(at, rest) => rest
+                .split_once('.')
+                .filter(|(head, member)| self.is_a_member_behind_a_row(&at, head, member))
+                .and_then(|(head, _)| Some(self.asked.named(&at, head).first()?.global)),
+            // (behind the whole path of the file's own module, where a named block has the name too)
+            Begins::Own(rest) => rest.split_once('.').and_then(|(head, member)| {
+                match self.frames.of_the_module(head)? {
+                    (_, Visible::Global(g)) if self.has_member(*g, member) => Some(*g),
+                    _ => None,
+                }
+            }),
+            _ => None,
+        };
+        item.is_some_and(|item| {
+            let rows = self.asked.named(table, x);
+            rows.iter().any(|row| self.covers(item, row))
+        })
     }
 
     /// The operators usable here, for a sequence that began when `watermark` locals were in
