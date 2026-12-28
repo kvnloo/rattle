@@ -606,7 +606,7 @@ fn fmt(
             FmtMode::Write => {
                 // (under the hold: the process is not ended for its memory half-way through)
                 if formatted != src
-                    && let Err(e) = hold.during(|| replace(path, &formatted))
+                    && let Err(e) = hold.during(|| replace(path, &src, &formatted))
                 {
                     say(format_args!("antt: cannot write {file}: {e}"));
                     unread = true;
@@ -625,17 +625,17 @@ fn fmt(
 /// Puts `text` in the place of the file at `path` in one step, since another run may be reading that file for its fixities. A symlink's target is replaced, and the file's
 /// mode, owner and group are kept. A file that may not be written is left alone. A file with another name, or whose owner or group cannot be given to a new
 /// file, is written in place, so that it keeps them.
-fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+fn replace(path: &std::path::Path, _src: &str, text: &str) -> std::io::Result<()> {
     let path = std::fs::canonicalize(path)?;
-    let old = std::fs::OpenOptions::new().append(true).open(&path)?;
+    let old = std::fs::OpenOptions::new().write(true).open(&path)?;
     let was = old.metadata()?;
-    #[cfg(unix)]
-    if std::os::unix::fs::MetadataExt::nlink(&was) > 1 {
-        return in_place(&path, text);
-    }
     let now = std::time::UNIX_EPOCH
         .elapsed()
         .map_or(0, |it| it.as_nanos());
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&was) > 1 {
+        return in_place(&old, _src, text, now);
+    }
     // (a name of its own: one that adds to the file's name is too long where the file's is nearly so)
     let beside = path.with_file_name(format!(".antt-fmt.{}.{now:x}", std::process::id()));
     let mut new = std::fs::File::create_new(&beside)?;
@@ -645,7 +645,7 @@ fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
         if std::os::unix::fs::fchown(&new, Some(was.uid()), Some(was.gid())).is_err() {
             drop(new);
             let _ = std::fs::remove_file(&beside);
-            return in_place(&path, text);
+            return in_place(&old, _src, text, now);
         }
     }
     let written = (new.set_permissions(was.permissions()))
@@ -654,14 +654,35 @@ fn replace(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     written.inspect_err(|_| _ = std::fs::remove_file(&beside))
 }
 
-/// Writes `text` over the file at `path`, for [`replace`] where a new file would part it from its other names, its owner or its group.
+/// Writes through the same file so that all its names, its owner and its group stay with it.
 #[cfg(unix)]
-fn in_place(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    let mut file = std::fs::OpenOptions::new()
+fn in_place(file: &std::fs::File, src: &str, text: &str, now: u128) -> std::io::Result<()> {
+    use std::os::unix::fs::{FileExt, OpenOptionsExt};
+    // The write that puts the old text back may fail for the very same reason.
+    let saved = std::env::temp_dir().join(format!("antt-fmt.{}.{now:x}.bak", std::process::id()));
+    let mut copy = std::fs::OpenOptions::new()
         .write(true)
-        .truncate(true)
-        .open(path)?;
-    std::io::Write::write_all(&mut file, text.as_bytes())
+        .create_new(true)
+        .mode(0o600)
+        .open(&saved)?;
+    let keep = std::io::Write::write_all(&mut copy, src.as_bytes()).and_then(|()| copy.sync_all());
+    keep.inspect_err(|_| _ = std::fs::remove_file(&saved))?;
+    let put = |s: &str| {
+        file.write_all_at(s.as_bytes(), 0)?;
+        file.set_len(s.len() as u64)?;
+        file.sync_data()
+    };
+    let written = put(text);
+    if let Err(e) = &written
+        && let Err(why) = put(src)
+    {
+        return Err(std::io::Error::other(format!(
+            "{e}; cannot restore the file: {why}; the original is in {}",
+            saved.display()
+        )));
+    }
+    let _ = std::fs::remove_file(saved);
+    written
 }
 
 /// `antt check FILE.antt` on a surface file: elaborate it declaration by declaration through

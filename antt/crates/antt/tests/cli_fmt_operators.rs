@@ -823,3 +823,38 @@ fn a_linked_file_keeps_its_names_and_a_long_name_is_formatted() {
     assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 3);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Three bytes will not hold the old text. Nine will hold it but not the formatted `x = (y, z)` and its newline.
+#[test]
+#[cfg(unix)]
+fn a_failed_write_keeps_the_text_under_both_names() {
+    let text = "x = (y,z)";
+    for limit in [text.len(), 3] {
+        let dir = project("short-write", &[("A.antt", text)]);
+        let (file, twin) = (dir.join("A.antt"), dir.join("B.antt"));
+        std::fs::hard_link(&file, &twin).expect("a link");
+        let ran = Command::new(common::python3())
+            .arg("-c")
+            .arg(
+                "import os, resource, signal, sys\n\
+                 signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n\
+                 resource.setrlimit(resource.RLIMIT_FSIZE, (int(sys.argv[1]),) * 2)\n\
+                 os.execv(sys.argv[2], sys.argv[2:])",
+            )
+            .arg(limit.to_string())
+            .arg(common::antt_program())
+            .arg("fmt")
+            .arg(&file)
+            .env("TMPDIR", &dir)
+            .output()
+            .expect("antt runs");
+        assert_eq!(ran.status.code(), Some(2), "{ran:?}");
+        assert!(String::from_utf8_lossy(&ran.stderr).contains("cannot write"));
+        for f in [&file, &twin] {
+            let got = std::fs::read_to_string(f).expect("readable");
+            assert_eq!(got, text, "{f:?} with a limit of {limit} bytes");
+        }
+        assert_eq!(std::fs::read_dir(&dir).expect("a folder").count(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
